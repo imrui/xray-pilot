@@ -122,13 +122,16 @@ type realityStream struct {
 }
 
 type realitySettings struct {
-	Show        bool     `json:"show"`
-	Dest        string   `json:"dest"`
-	Xver        int      `json:"xver"`
-	ServerNames []string `json:"serverNames"`
-	PrivateKey  string   `json:"privateKey"`
-	ShortIds    []string `json:"shortIds"`
-	Fingerprint string   `json:"fingerprint,omitempty"`
+	Show         bool     `json:"show"`
+	Dest         string   `json:"dest"`
+	Xver         int      `json:"xver"`
+	ServerNames  []string `json:"serverNames"`
+	PrivateKey   string   `json:"privateKey"`
+	ShortIds     []string `json:"shortIds"`
+	MinClientVer string   `json:"minClientVer,omitempty"`
+	MaxClientVer string   `json:"maxClientVer,omitempty"`
+	MaxTimeDiff  uint64   `json:"maxTimeDiff,omitempty"`
+	Fingerprint  string   `json:"fingerprint,omitempty"`
 }
 
 // WebSocket+TLS 流配置
@@ -397,12 +400,15 @@ func buildVlessRealityInbound(profile *entity.InboundProfile, key *entity.NodePr
 			Network:  "tcp",
 			Security: "reality",
 			RealitySettings: realitySettings{
-				Show:        false,
-				Dest:        fmt.Sprintf("%s:443", sni),
-				Xver:        0,
-				ServerNames: []string{sni},
-				PrivateKey:  privateKey,
-				ShortIds:    shortIds,
+				Show:         false,
+				Dest:         fmt.Sprintf("%s:443", sni),
+				Xver:         0,
+				ServerNames:  []string{sni},
+				PrivateKey:   privateKey,
+				ShortIds:     shortIds,
+				MinClientVer: types.EffectiveRealityMinClientVer(&ps, &km),
+				MaxClientVer: types.EffectiveRealityMaxClientVer(&ps, &km),
+				MaxTimeDiff:  types.EffectiveRealityMaxTimeDiff(&ps, &km),
 			},
 		},
 		Sniffing: &Sniffing{

@@ -2,6 +2,7 @@ package service
 
 import (
 	"encoding/json"
+	"github.com/imrui/xray-pilot/config"
 	"github.com/imrui/xray-pilot/internal/entity"
 	"github.com/imrui/xray-pilot/internal/repository"
 	"github.com/imrui/xray-pilot/pkg/types"
@@ -57,5 +58,50 @@ func TestRevokeLastProtocolKeepsOnlyAPI(t *testing.T) {
 	}
 	if len(cfg.Inbounds) != 1 || cfg.Inbounds[0].Tag != "api-inbound" {
 		t.Fatalf("unexpected listeners: %+v", cfg.Inbounds)
+	}
+}
+
+func TestRealityExtraFieldsPreservedAndValidated(t *testing.T) {
+	prevKey := config.Global.Crypto.MasterKey
+	config.Global.Crypto.MasterKey = "test-master-key-for-reality-extra-fields"
+	t.Cleanup(func() { config.Global.Crypto.MasterKey = prevKey })
+
+	raw := `{"private_key":"plain-secret","public_key":"pub-key","short_ids":["a1b2"],"sni":"www.apple.com","fingerprint":"chrome","minClientVer":"1.8.2","maxClientVer":"26.11.9","maxTimeDiff":60000}`
+	norm, err := normalizeRealityShortIDs(raw, "")
+	if err != nil {
+		t.Fatalf("normalizeRealityShortIDs failed: %v", err)
+	}
+	enc, err := encryptRealityKey(norm)
+	if err != nil {
+		t.Fatalf("encryptRealityKey failed: %v", err)
+	}
+	var encKM types.RealityKeyMaterial
+	if err := json.Unmarshal([]byte(enc), &encKM); err != nil {
+		t.Fatal(err)
+	}
+	if encKM.PrivateKey == "plain-secret" {
+		t.Fatalf("private_key was not encrypted")
+	}
+	if encKM.MinClientVer != "1.8.2" || encKM.MaxClientVer != "26.11.9" || encKM.MaxTimeDiff != 60000 {
+		t.Fatalf("encrypted settings lost optional fields: %+v", encKM)
+	}
+
+	dec := decryptRealityKey(enc)
+	var decKM types.RealityKeyMaterial
+	if err := json.Unmarshal([]byte(dec), &decKM); err != nil {
+		t.Fatal(err)
+	}
+	if decKM.PrivateKey != "plain-secret" || decKM.MinClientVer != "1.8.2" || decKM.MaxClientVer != "26.11.9" || decKM.MaxTimeDiff != 60000 {
+		t.Fatalf("decrypted settings mismatch: %+v", decKM)
+	}
+
+	for _, bad := range []string{
+		`{"private_key":"k","short_ids":["a1"],"minClientVer":"abc"}`,
+		`{"private_key":"k","short_ids":["a1"],"minClientVer":"1.8.2.3"}`,
+		`{"private_key":"k","short_ids":["a1"],"maxClientVer":"1.300.0"}`,
+	} {
+		if _, err := normalizeRealityShortIDs(bad, ""); err == nil {
+			t.Fatalf("expected invalid clientVer to be rejected: %s", bad)
+		}
 	}
 }

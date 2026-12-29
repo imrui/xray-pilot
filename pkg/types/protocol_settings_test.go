@@ -44,3 +44,21 @@ func TestEffectiveRealityFingerprint(t *testing.T) {
 		})
 	}
 }
+
+func TestEffectiveRealityClientVerAndTimeDiff(t *testing.T) {
+	if got := EffectiveRealityMinClientVer(&VlessRealitySettings{MinClientVer: "1.8.0"}, &RealityKeyMaterial{MinClientVer: "1.8.2"}); got != "1.8.2" {
+		t.Fatalf("minClientVer override = %q, want 1.8.2", got)
+	}
+	if got := EffectiveRealityMinClientVer(&VlessRealitySettings{MinClientVer: "1.8.0"}, &RealityKeyMaterial{}); got != "1.8.0" {
+		t.Fatalf("minClientVer fallback = %q, want 1.8.0", got)
+	}
+	if got := EffectiveRealityMaxClientVer(&VlessRealitySettings{MaxClientVer: "26.0.0"}, &RealityKeyMaterial{MaxClientVer: "26.11.9"}); got != "26.11.9" {
+		t.Fatalf("maxClientVer override = %q, want 26.11.9", got)
+	}
+	if got := EffectiveRealityMaxTimeDiff(&VlessRealitySettings{MaxTimeDiff: 60000}, &RealityKeyMaterial{MaxTimeDiff: 30000}); got != 30000 {
+		t.Fatalf("maxTimeDiff override = %d, want 30000", got)
+	}
+	if got := EffectiveRealityMaxTimeDiff(&VlessRealitySettings{MaxTimeDiff: 60000}, &RealityKeyMaterial{}); got != 60000 {
+		t.Fatalf("maxTimeDiff fallback = %d, want 60000", got)
+	}
+}

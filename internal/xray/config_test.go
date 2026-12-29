@@ -304,3 +304,47 @@ func TestProxyAllowPrivate(t *testing.T) {
 		t.Errorf("节点级 allow_private=false 覆盖未生效: before=%d after=%d", len(before), len(after))
 	}
 }
+
+func TestGenerateConfigRealityOptionalFields(t *testing.T) {
+	node := &entity.Node{ID: 1, Name: "n1", IP: "1.2.3.4"}
+	profile := &entity.InboundProfile{
+		ID: 51, Name: "VLESS Reality", Protocol: types.ProtocolVlessReality, Port: 443, Active: true,
+		Settings: `{"sni":"www.apple.com","minClientVer":"1.8.0","maxTimeDiff":60000}`,
+	}
+	key := entity.NodeProfileKey{
+		NodeID: 1, ProfileID: 51, Profile: profile,
+		Settings: `{"private_key":"plain-priv","public_key":"pub","short_ids":["1234"],"minClientVer":"1.8.2","maxClientVer":"26.11.9"}`,
+	}
+
+	configJSON, warnings, err := GenerateConfig(node, []entity.NodeProfileKey{key}, nil, LogConfig{Level: "warning"})
+	if err != nil || len(warnings) != 0 {
+		t.Fatalf("generate config: err=%v warnings=%v", err, warnings)
+	}
+
+	var cfg struct {
+		Inbounds []struct {
+			Tag            string `json:"tag"`
+			StreamSettings struct {
+				RealitySettings struct {
+					MinClientVer string `json:"minClientVer"`
+					MaxClientVer string `json:"maxClientVer"`
+					MaxTimeDiff  uint64 `json:"maxTimeDiff"`
+				} `json:"realitySettings"`
+			} `json:"streamSettings"`
+		} `json:"inbounds"`
+	}
+	if err := json.Unmarshal([]byte(configJSON), &cfg); err != nil {
+		t.Fatalf("invalid JSON: %v", err)
+	}
+	for _, in := range cfg.Inbounds {
+		if in.Tag != "vless-reality-51" {
+			continue
+		}
+		rs := in.StreamSettings.RealitySettings
+		if rs.MinClientVer != "1.8.2" || rs.MaxClientVer != "26.11.9" || rs.MaxTimeDiff != 60000 {
+			t.Fatalf("unexpected realitySettings: %+v", rs)
+		}
+		return
+	}
+	t.Fatalf("vless-reality-51 inbound not found")
+}

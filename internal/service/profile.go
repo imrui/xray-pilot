@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strconv"
 	"strings"
 	"time"
 
@@ -234,12 +235,35 @@ func normalizeRealityShortIDs(raw, previous string) (string, error) {
 			return "", fmt.Errorf("shortId 必须是最多 16 位的偶数长度十六进制")
 		}
 	}
+	if err := validateRealityClientVer("minClientVer", next.MinClientVer); err != nil {
+		return "", err
+	}
+	if err := validateRealityClientVer("maxClientVer", next.MaxClientVer); err != nil {
+		return "", err
+	}
 	if len(next.ShortIds) > 0 {
 		data, _ := json.Marshal(next.ShortIds)
 		values["short_ids"] = data
 	}
 	data, err := json.Marshal(values)
 	return string(data), err
+}
+
+func validateRealityClientVer(field, v string) error {
+	if v == "" {
+		return nil
+	}
+	parts := strings.Split(v, ".")
+	if len(parts) > 3 {
+		return fmt.Errorf("%s 格式无效，应为 x.y.z（如 1.8.2）", field)
+	}
+	for _, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || n > 255 {
+			return fmt.Errorf("%s 格式无效，每段须为 0-255 的数字（如 1.8.2）", field)
+		}
+	}
+	return nil
 }
 
 // GetNodeKeys 获取节点关联的所有协议密钥（编辑场景返回可编辑明文）
@@ -397,47 +421,68 @@ func normalizeSettingsJSON(raw json.RawMessage) string {
 	return string(raw)
 }
 
-// decryptRealityKey 将 settings JSON 中的 private_key 从密文还原为明文。
+// decryptRealityKey 将 settings JSON 中的 private_key 从密文还原为明文，保留其余字段。
 // 若不是 Reality 密钥材料或解密失败，则返回原始 settings，避免影响非加密协议。
 func decryptRealityKey(settings string) string {
 	if settings == "" {
 		return settings
 	}
 
-	var km types.RealityKeyMaterial
-	if err := json.Unmarshal([]byte(settings), &km); err != nil {
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(settings), &values); err != nil {
 		return settings
 	}
-	if km.PrivateKey == "" {
+	rawKey, ok := values["private_key"]
+	if !ok {
 		return settings
 	}
-	plain, err := crypto.Decrypt(km.PrivateKey)
+	var encKey string
+	if err := json.Unmarshal(rawKey, &encKey); err != nil || encKey == "" {
+		return settings
+	}
+	plain, err := crypto.Decrypt(encKey)
 	if err != nil {
 		return settings
 	}
-	km.PrivateKey = plain
-	decoded, err := json.Marshal(km)
+	plainJSON, err := json.Marshal(plain)
+	if err != nil {
+		return settings
+	}
+	values["private_key"] = plainJSON
+	decoded, err := json.Marshal(values)
 	if err != nil {
 		return settings
 	}
 	return string(decoded)
 }
 
-// encryptRealityKey 对 RealityKeyMaterial JSON 中的 private_key 字段加密
+// encryptRealityKey 对 Reality settings JSON 中的 private_key 字段加密，保留其余字段。
 func encryptRealityKey(settingsJSON string) (string, error) {
-	var km types.RealityKeyMaterial
-	if err := json.Unmarshal([]byte(settingsJSON), &km); err != nil {
+	var values map[string]json.RawMessage
+	if err := json.Unmarshal([]byte(settingsJSON), &values); err != nil {
 		return "", fmt.Errorf("解析密钥材料失败: %w", err)
 	}
-	if km.PrivateKey == "" {
+	rawKey, ok := values["private_key"]
+	if !ok {
 		return settingsJSON, nil
 	}
-	encKey, err := crypto.Encrypt(km.PrivateKey)
+	var privKey string
+	if err := json.Unmarshal(rawKey, &privKey); err != nil {
+		return "", fmt.Errorf("解析私钥字段失败: %w", err)
+	}
+	if privKey == "" {
+		return settingsJSON, nil
+	}
+	encKey, err := crypto.Encrypt(privKey)
 	if err != nil {
 		return "", err
 	}
-	km.PrivateKey = encKey
-	data, err := json.Marshal(km)
+	encJSON, err := json.Marshal(encKey)
+	if err != nil {
+		return "", err
+	}
+	values["private_key"] = encJSON
+	data, err := json.Marshal(values)
 	if err != nil {
 		return "", err
 	}

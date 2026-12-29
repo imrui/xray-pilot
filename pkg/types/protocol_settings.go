@@ -35,10 +35,13 @@ func ProtocolTransport(protocol string) string {
 type VlessRealitySettings struct {
 	AllowEmptyShortID bool     `json:"allow_empty_short_id,omitempty"`
 	SNI               string   `json:"sni"`
-	Fingerprint       string   `json:"fingerprint"`           // TLS 指纹，如 chrome
-	PrivateKey        string   `json:"private_key,omitempty"` // 默认私钥（AES-GCM 加密存储）
-	PublicKey         string   `json:"public_key,omitempty"`  // 默认公钥
-	ShortIds          []string `json:"short_ids,omitempty"`   // 默认 short_id 列表
+	Fingerprint       string   `json:"fingerprint"`            // TLS 指纹，如 chrome
+	PrivateKey        string   `json:"private_key,omitempty"`  // 默认私钥（AES-GCM 加密存储）
+	PublicKey         string   `json:"public_key,omitempty"`   // 默认公钥
+	ShortIds          []string `json:"short_ids,omitempty"`    // 默认 short_id 列表
+	MinClientVer      string   `json:"minClientVer,omitempty"` // 允许的最低 Xray 客户端版本（如 1.8.2）
+	MaxClientVer      string   `json:"maxClientVer,omitempty"` // 允许的最高 Xray 客户端版本
+	MaxTimeDiff       uint64   `json:"maxTimeDiff,omitempty"`  // 允许的最大客户端时间差（毫秒）
 }
 
 // VlessWSTLSSettings VLESS+WebSocket+TLS 协议共享配置
@@ -70,9 +73,12 @@ type RealityKeyMaterial struct {
 	AllowEmptyShortID bool     `json:"allow_empty_short_id,omitempty"`
 	PrivateKey        string   `json:"private_key"` // AES-GCM 加密存储
 	PublicKey         string   `json:"public_key"`
-	ShortIds          []string `json:"short_ids"`             // short_id 列表，Xray 要求数组格式
-	SNI               string   `json:"sni,omitempty"`         // 节点级 SNI 覆盖，空则继承协议模板
-	Fingerprint       string   `json:"fingerprint,omitempty"` // 节点级 TLS 指纹覆盖，空则继承协议模板
+	ShortIds          []string `json:"short_ids"`              // short_id 列表，Xray 要求数组格式
+	SNI               string   `json:"sni,omitempty"`          // 节点级 SNI 覆盖，空则继承协议模板
+	Fingerprint       string   `json:"fingerprint,omitempty"`  // 节点级 TLS 指纹覆盖，空则继承协议模板
+	MinClientVer      string   `json:"minClientVer,omitempty"` // 节点级最低客户端版本覆盖
+	MaxClientVer      string   `json:"maxClientVer,omitempty"` // 节点级最高客户端版本覆盖
+	MaxTimeDiff       uint64   `json:"maxTimeDiff,omitempty"`  // 节点级最大时间差（毫秒）覆盖
 }
 
 // EffectiveRealitySNI 返回 Reality 实际使用的 SNI：节点密钥覆盖 > 协议模板 > 默认。
@@ -97,6 +103,39 @@ func EffectiveRealityFingerprint(profile *VlessRealitySettings, key *RealityKeyM
 		return profile.Fingerprint
 	}
 	return DefaultRealityFingerprint
+}
+
+// EffectiveRealityMinClientVer 返回 Reality 实际使用的 minClientVer：节点覆盖 > 协议模板 > 空。
+func EffectiveRealityMinClientVer(profile *VlessRealitySettings, key *RealityKeyMaterial) string {
+	if key != nil && key.MinClientVer != "" {
+		return key.MinClientVer
+	}
+	if profile != nil && profile.MinClientVer != "" {
+		return profile.MinClientVer
+	}
+	return ""
+}
+
+// EffectiveRealityMaxClientVer 返回 Reality 实际使用的 maxClientVer：节点覆盖 > 协议模板 > 空。
+func EffectiveRealityMaxClientVer(profile *VlessRealitySettings, key *RealityKeyMaterial) string {
+	if key != nil && key.MaxClientVer != "" {
+		return key.MaxClientVer
+	}
+	if profile != nil && profile.MaxClientVer != "" {
+		return profile.MaxClientVer
+	}
+	return ""
+}
+
+// EffectiveRealityMaxTimeDiff 返回 Reality 实际使用的 maxTimeDiff：节点覆盖 > 协议模板 > 0。
+func EffectiveRealityMaxTimeDiff(profile *VlessRealitySettings, key *RealityKeyMaterial) uint64 {
+	if key != nil && key.MaxTimeDiff > 0 {
+		return key.MaxTimeDiff
+	}
+	if profile != nil && profile.MaxTimeDiff > 0 {
+		return profile.MaxTimeDiff
+	}
+	return 0
 }
 
 // TLSCertMaterial 节点 TLS 证书材料
